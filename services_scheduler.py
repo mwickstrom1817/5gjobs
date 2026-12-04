@@ -8,7 +8,7 @@ import streamlit as st
 
 from core import now_local, get_logger, compute_hours_rows, invoice_status, job_status_since, expiring_assets
 from persistence_pg import load_state, save_state_to_db, ping_db
-from services_email import (daily_summary_recipients, build_ops_summary_email,
+from services_email import (daily_summary_recipients, build_fresh_ops_summary_email,
                             _send_hours_digest_email, build_warranty_expiry_email)
 from services_push import send_push
 
@@ -116,7 +116,13 @@ def start_background_scheduler():
                             active_exists = any(j.get('status') != 'Completed' for j in jobs)
 
                             if recipients and active_exists:
-                                subject, plain_body, html_body = build_ops_summary_email(jobs, techs, locations, today_str)
+                                subject, plain_body, html_body, version, state = build_fresh_ops_summary_email(today_str)
+                                techs = state.get("techs", [])
+                                jobs = state.get("jobs", [])
+                                locations = state.get("locations", [])
+                                get_logger().log(
+                                    f"Daily ops summary snapshot v{version}: "
+                                    f"{sum(j.get('status') != 'Completed' for j in jobs)} active jobs")
                                 for recipient in recipients:
                                     try:
                                         msg = MIMEMultipart("alternative")

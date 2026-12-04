@@ -552,6 +552,19 @@ def send_daily_report_email(job, tech, location, report_data, timer=None):
     except Exception as e:
         st.error(f"Failed to send daily report email: {str(e)}")
 
+def build_fresh_ops_summary_email(today_str):
+    """Build the summary only from a just-read database snapshot.
+
+    Returns (subject, plain_text, html, version, state). Never uses Streamlit session
+    state, which can be stale in long-lived admin sessions.
+    """
+    from persistence_pg import load_state
+    state, version = load_state()
+    subject, plain, html = build_ops_summary_email(
+        state.get('jobs', []), state.get('techs', []), state.get('locations', []), today_str)
+    return subject, plain, html, version, state
+
+
 def send_ops_summary_email(recipients, subject_prefix=""):
     """Sends the company-wide ops summary to the given recipients immediately.
     Used by the admin 'send test' button - bypasses the Mon-Fri / once-a-day guards.
@@ -580,8 +593,7 @@ def send_ops_summary_email(recipients, subject_prefix=""):
             server.ehlo()
         server.login(sender_email, sender_password)
 
-        subject, plain_body, html_body = build_ops_summary_email(
-            st.session_state.jobs, st.session_state.techs, st.session_state.locations, today_str)
+        subject, plain_body, html_body, _version, _state = build_fresh_ops_summary_email(today_str)
         for recipient in recipients:
             try:
                 msg = MIMEMultipart("alternative")
