@@ -141,11 +141,19 @@ def generate_job_pdf(job, tech, location, report):
 
     # Field report data
     story.append(Paragraph("FIELD REPORT", s_section))
-    story.append(info_table([
+    field_rows = [
         ("Techs On Site", report.get('techsOnSite') or 'N/A', "Hours Worked", report.get('hoursWorked') or 'N/A'),
         ("Time Arrived", report.get('timeArrived') or 'N/A', "Time Finished", report.get('timeDeparted') or 'N/A'),
         ("Parts Used", report.get('partsUsed') or 'None', "Billable Items", report.get('billableItems') or 'None'),
-    ]))
+    ]
+    if not is_completion:
+        task_done, task_total, task_percent = job_task_progress(job)
+        task_done = report.get('task_completed', task_done)
+        task_total = report.get('task_total', task_total)
+        task_percent = report.get('task_percent', task_percent)
+        if task_percent is not None:
+            field_rows.append(("Scope Completion", f"{task_percent}% ({task_done}/{task_total} tasks)", "", ""))
+    story.append(info_table(field_rows))
 
     # AI work summary (accent-boxed)
     ai_summary = report.get("ai_summary")

@@ -2091,7 +2091,9 @@ Desc: {job['description']}"""
                         return
                     hours_worked = calculated_hours
 
-                # Construct Report Data
+                # Construct Report Data, including a snapshot of scope progress
+                # so historical daily PDFs do not change when tasks are edited later.
+                task_done, task_total, task_percent = job_task_progress(job)
                 report_payload = {
                     'id': f"r{now_local().timestamp()}",
                     **_report_authorship(_viewer_email),
@@ -2104,7 +2106,10 @@ Desc: {job['description']}"""
                     'partsUsed': parts_used,
                     'billableItems': billable_items,
                     'isWarranty': is_warranty,
-                    'photos': todays_photos
+                    'photos': todays_photos,
+                    'task_completed': task_done,
+                    'task_total': task_total,
+                    'task_percent': task_percent,
                 }
 
                 # Every submission goes through the same review step; the confirm
