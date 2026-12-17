@@ -396,6 +396,36 @@ def parts_summary(job):
     staged = sum(1 for p in parts if p.get('status') == 'Staged')
     return staged, len(parts)
 
+
+def job_task_progress(job):
+    """Return (completed, total, percent); percent is None without a checklist."""
+    tasks = [t for t in (job.get('tasks') or []) if isinstance(t, dict)]
+    total = len(tasks)
+    completed = sum(bool(t.get('completed')) for t in tasks)
+    percent = round(completed / total * 100) if total else None
+    return completed, total, percent
+
+
+def filter_jobs_by_tech(jobs, tech_filter):
+    """Filter the Board by assigned tech without affecting other app views."""
+    if tech_filter in (None, 'all'):
+        return list(jobs)
+    if tech_filter == 'unassigned':
+        return [j for j in jobs if not j.get('techId')]
+    return [j for j in jobs if j.get('techId') == tech_filter]
+
+
+def can_check_job_tasks(job, email, techs, is_admin=False):
+    """Admins and the assigned technician may check off scope tasks."""
+    if is_admin:
+        return True
+    normalized = (email or '').strip().casefold()
+    if not normalized or not job.get('techId'):
+        return False
+    assigned = next((t for t in techs if t.get('id') == job.get('techId')), None)
+    return bool(assigned and (assigned.get('email') or '').strip().casefold() == normalized)
+
+
 # Invoicing pipeline (admin/office-manager facing). Only applies once a job is
 # Completed — invoicing isn't meaningful while work is still running.
 INVOICE_STATUSES = ["Ready to Invoice", "Invoiced", "Paid", "No Charge"]

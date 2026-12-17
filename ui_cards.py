@@ -5,6 +5,7 @@ import streamlit as st
 from core import (
     esc_html, get_status_color, SEMANTIC, PRIORITY_COLORS, format_money,
     get_job_stale_days, STALE_JOB_DAYS, parts_summary, invoice_status,
+    job_task_progress,
     INVOICE_STATUS_ICONS, INVOICE_STATUS_COLORS, get_tech, get_location,
     save_state, update_job_status_callback, job_followup, get_google_maps_url,
 )
@@ -67,6 +68,11 @@ def render_job_card(job, compact=False, key_suffix="", allow_delete=False,
     if total_parts:
         signals.append((f'🔩 {staged_parts}/{total_parts}',
                         SEMANTIC["done"] if staged_parts == total_parts else "#a1a1aa"))
+
+    task_done, task_total, task_percent = job_task_progress(job)
+    if task_total:
+        signals.append((f'✅ {task_done}/{task_total} · {task_percent}%',
+                        SEMANTIC["done"] if task_percent == 100 else "#a1a1aa"))
 
     _inv = invoice_status(job)   # None unless the job is Completed
     if _inv:

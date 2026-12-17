@@ -39,7 +39,7 @@ from core import (
     _square_icon, get_logo_data_uri, LOGO_PATH, ICON_PATH,
     get_job_stale_days, STALE_JOB_DAYS,
     get_tech, get_location, agreement_days_left, AGREEMENT_RENEWAL_DAYS,
-    PRIORITY_COLORS, get_status_color,
+    PRIORITY_COLORS, get_status_color, filter_jobs_by_tech,
     sign_oauth_state, verify_oauth_state,
 )
 
@@ -975,13 +975,21 @@ def main():
             board_statuses = ["Not Started", "Parts not ordered", "Waiting on Parts", "Parts Staged", "Customer on Hold", "In Progress"]
             tech_by_id = {t['id']: t for t in st.session_state.techs}
             location_by_id = {l['id']: l for l in st.session_state.locations}
+            filter_options = ['all', 'unassigned'] + [t['id'] for t in sorted(st.session_state.techs, key=lambda t: t['name'].lower())]
+            filter_labels = {'all': 'All Technicians', 'unassigned': 'Unassigned', **{t['id']: t['name'] for t in st.session_state.techs}}
+            selected_tech = st.selectbox(
+                "Assigned Technician", filter_options,
+                format_func=lambda value: filter_labels.get(value, value),
+                key="board_tech_filter",
+            )
+            board_jobs = filter_jobs_by_tech(filtered_jobs, selected_tech)
             cols = st.columns(len(board_statuses))
             for i, status in enumerate(board_statuses):
                 with cols[i]:
                     if status == "Not Started":
-                        status_jobs = [j for j in filtered_jobs if j['status'] in ["Not Started", "Pending"]]
+                        status_jobs = [j for j in board_jobs if j['status'] in ["Not Started", "Pending"]]
                     else:
-                        status_jobs = [j for j in filtered_jobs if j['status'] == status]
+                        status_jobs = [j for j in board_jobs if j['status'] == status]
 
                     _s_color = get_status_color(status)
                     st.markdown(

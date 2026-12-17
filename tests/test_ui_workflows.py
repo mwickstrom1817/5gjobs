@@ -120,3 +120,33 @@ def test_job_brief_action_generates_download():
     at.run()
     assert not at.exception, f"Job Brief generation raised: {[str(e.value) for e in at.exception]}"
     assert any(b.key == "download_job_brief_j1" for b in at.download_button)
+
+
+def test_board_has_technician_filter():
+    at = make_app()
+    at.run()
+    assert not at.exception
+    board_filter = next(s for s in at.selectbox if s.label == "Assigned Technician")
+    assert board_filter.value == "all"
+
+
+def test_tasks_tab_renders_checklist_and_progress():
+    at = make_app()
+    at.session_state["jobs"] = [{
+        "id": "j1", "title": "Access control repair", "description": "HID controller",
+        "type": "Service", "priority": "Medium", "status": "In Progress",
+        "locationId": "l1", "techId": "t1", "date": "2026-10-01T09:00:00",
+        "reports": [], "contacts": [], "documents": [],
+        "tasks": [
+            {"id": "task1", "title": "Install controller", "completed": True},
+            {"id": "task2", "title": "Configure remote access", "completed": False},
+        ],
+    }]
+    at.session_state["_open_job_after_rerun"] = "j1"
+    at.session_state["jobsection_j1"] = "tasks"
+    at.run()
+    assert not at.exception, f"Tasks tab raised: {[str(e.value) for e in at.exception]}"
+    rendered = "\n".join(str(m.value) for m in at.markdown)
+    assert "Scope Checklist" in rendered
+    assert any(c.label == "Install controller" for c in at.checkbox)
+    assert any(c.label == "Configure remote access" for c in at.checkbox)

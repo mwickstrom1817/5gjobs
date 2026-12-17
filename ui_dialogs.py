@@ -12,6 +12,7 @@ from core import (
     get_logger, StepTimer, location_has_system_info, job_is_warranty,
     esc_html,
     parts_summary, PART_STATUSES, PART_STATUS_COLORS,
+    job_task_progress, can_check_job_tasks,
     update_part_status_callback, job_invoice, set_job_invoice,
     INVOICE_STATUSES, INVOICE_STATUS_COLORS, INVOICE_STATUS_ICONS,
     format_money, SEMANTIC, ASSET_TYPES, SYSTEM_PRESETS,
@@ -1000,20 +1001,22 @@ Desc: {job['description']}"""
     # Parts tab label shows progress at a glance (e.g. "🔩 Parts 2/5")
     _staged, _total = parts_summary(job)
     parts_tab_label = f"🔩 Parts {_staged}/{_total}" if _total else "🔩 Parts"
+    _task_done, _task_total, _task_percent = job_task_progress(job)
+    tasks_tab_label = f"✅ Tasks {_task_done}/{_task_total}" if _task_total else "✅ Tasks"
 
     # Section nav: a single-select control + conditional rendering (only the
     # chosen section is built). st.tabs kept ALL panels in the DOM and on mobile
     # the inactive ones would "unhide" after an in-dialog interaction (e.g. picking
     # a time); rendering just one section makes that impossible. Stable IDs are
     # used so the selection survives reruns even when a label changes (e.g. Parts count).
-    _sections = ["history", "photos", "docs", "parts", "progress", "daily", "assets", "creds"]
+    _sections = ["history", "tasks", "photos", "docs", "parts", "progress", "daily", "assets", "creds"]
     # Invoicing is admin/office-manager only, and only once the work is done.
     _viewer_email = st.session_state.user_info.get('email', '') if "user_info" in st.session_state else ''
     _viewer_is_admin = _viewer_email.strip().casefold() in {str(e).strip().casefold() for e in st.session_state.adminEmails} if _viewer_email else False
     if _viewer_is_admin and job.get('status') == 'Completed':
         _sections.append("invoice")
     _section_labels = {
-        "history": "📋 Details", "photos": "🖼️ Photos",
+        "history": "📋 Details", "tasks": tasks_tab_label, "photos": "🖼️ Photos",
         "docs": "📄 Docs", "parts": parts_tab_label,
         "progress": "📝 Updates", "daily": "📝 Daily",
         "creds": creds_tab_label, "invoice": "💵 Invoice",
@@ -1126,6 +1129,136 @@ Desc: {job['description']}"""
             st.caption("No documents on this job.")
         for i, d in enumerate(docs):
             render_doc_row(d, f"job_{i}", allow_move_to_site=True, allow_delete=True)
+
+    if section == "tasks":
+        st.write("#### ✅ Scope Checklist")
+        st.caption("Track completion of the quoted scope. Checklist completion does not close the job automatically.")
+
+        tasks = job.get('tasks') or []
+        done, total, percent = job_task_progress(job)
+        can_manage = _viewer_is_admin
+        can_check = can_check_job_tasks(job, _viewer_email, st.session_state.techs, _viewer_is_admin)
+
+        if total:
+            st.progress(percent / 100, text=f"{percent}% · {done} of {total} tasks complete")
+            if percent == 100:
+                st.success("Checklist complete — ready for final sign-off.")
+        else:
+            st.info("No checklist has been created for this job yet.")
+
+        if can_manage and job.get('documents'):
+            with st.expander("📄 Quote & reference documents"):
+                for doc in job.get('documents', []):
+                    url = _safe_resolve_image_source(doc.get('key'))
+                    if url:
+                        st.link_button(f"📎 {doc.get('name', 'Document')}", url, use_container_width=True)
+                    else:
+                        st.caption(f"📎 {doc.get('name', 'Document')} — unavailable")
+
+        if can_manage:
+            with st.expander("➕ Add tasks", expanded=not tasks):
+                with st.form(key=f"add_tasks_form_{job_id}", clear_on_submit=True):
+                    single_task = st.text_input("Add one task")
+                    bulk_tasks = st.text_area(
+                        "Or paste multiple tasks (one per line)",
+                        placeholder="Mount NVR in network rack\nTerminate camera drops\nConfigure remote viewing",
+                    )
+                    if st.form_submit_button("Add Tasks", type="primary", use_container_width=True):
+                        titles = []
+                        if single_task.strip():
+                            titles.append(single_task.strip())
+                        titles.extend(line.strip() for line in bulk_tasks.splitlines() if line.strip())
+                        if not titles:
+                            st.warning("Enter at least one task.")
+                        else:
+                            target = st.session_state.jobs[job_index].setdefault('tasks', [])
+                            target.extend({
+                                'id': f"task{now_local().timestamp()}_{os.urandom(4).hex()}",
+                                'title': title,
+                                'completed': False,
+                                'created_by': _viewer_email,
+                                'created_at': now_local().isoformat(),
+                                'completed_by': None,
+                                'completed_at': None,
+                            } for title in titles)
+                            if not save_state(invalidate_briefing=False):
+                                return
+                            st.toast(f"Added {len(titles)} task(s).", icon="✅")
+                            st.rerun(scope="fragment")
+
+        for index, task in enumerate(tasks):
+            if not isinstance(task, dict):
+                continue
+            if can_manage:
+                main_col, up_col, down_col, delete_col = st.columns([6, 0.65, 0.65, 0.8])
+            else:
+                main_col = st.container()
+                up_col = down_col = delete_col = None
+
+            with main_col:
+                check_key = f"task_check_{job_id}_{task['id']}"
+                checked = st.checkbox(
+                    task.get('title', 'Untitled task'),
+                    value=bool(task.get('completed')),
+                    key=check_key,
+                    disabled=not can_check,
+                )
+                if can_check and checked != bool(task.get('completed')):
+                    task['completed'] = checked
+                    task['completed_by'] = _viewer_email if checked else None
+                    task['completed_at'] = now_local().isoformat() if checked else None
+                    if not save_state(invalidate_briefing=False):
+                        return
+                    st.rerun(scope="fragment")
+                if task.get('completed'):
+                    completed_at = str(task.get('completed_at', ''))[:16].replace('T', ' ')
+                    st.caption(f"Completed {completed_at} by {task.get('completed_by') or 'Unknown'}")
+
+                if can_manage:
+                    with st.expander("✏️ Edit task"):
+                        with st.form(key=f"edit_task_form_{job_id}_{task['id']}"):
+                            new_title = st.text_input("Task", value=task.get('title', ''))
+                            if st.form_submit_button("Save Task"):
+                                if not new_title.strip():
+                                    st.error("Task title cannot be blank.")
+                                else:
+                                    task['title'] = new_title.strip()
+                                    if not save_state(invalidate_briefing=False):
+                                        return
+                                    st.toast("Task updated.", icon="✅")
+                                    st.rerun(scope="fragment")
+
+            if can_manage:
+                if up_col.button("↑", key=f"task_up_{job_id}_{task['id']}", disabled=index == 0):
+                    tasks[index - 1], tasks[index] = tasks[index], tasks[index - 1]
+                    st.session_state.jobs[job_index]['tasks'] = tasks
+                    if not save_state(invalidate_briefing=False):
+                        return
+                    st.rerun(scope="fragment")
+                if down_col.button("↓", key=f"task_down_{job_id}_{task['id']}", disabled=index == len(tasks) - 1):
+                    tasks[index + 1], tasks[index] = tasks[index], tasks[index + 1]
+                    st.session_state.jobs[job_index]['tasks'] = tasks
+                    if not save_state(invalidate_briefing=False):
+                        return
+                    st.rerun(scope="fragment")
+
+                confirm_key = f"confirm_task_delete_{job_id}_{task['id']}"
+                if delete_col.button("🗑️", key=f"task_delete_{job_id}_{task['id']}"):
+                    if task.get('completed') and not st.session_state.get(confirm_key):
+                        st.session_state[confirm_key] = True
+                        st.warning("This task is completed. Click delete again to remove it.")
+                    else:
+                        st.session_state.jobs[job_index]['tasks'] = [
+                            item for item in tasks if item.get('id') != task['id']
+                        ]
+                        if not save_state(invalidate_briefing=False):
+                            return
+                        st.session_state.pop(confirm_key, None)
+                        st.toast("Task deleted.", icon="🗑️")
+                        st.rerun(scope="fragment")
+
+        if not can_check and tasks:
+            st.caption("Only the assigned technician or an administrator can check off tasks.")
 
     if section == "photos":
         st.write("#### 🖼️ All Job Photos")

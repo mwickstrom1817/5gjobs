@@ -1,0 +1,34 @@
+from core import can_check_job_tasks, filter_jobs_by_tech, job_task_progress
+
+
+def test_task_progress_is_equal_weighted():
+    job = {"tasks": [{"completed": True}] * 3 + [{"completed": False}] * 5}
+    assert job_task_progress(job) == (3, 8, 38)
+
+
+def test_task_progress_without_checklist_is_not_zero_percent():
+    assert job_task_progress({}) == (0, 0, None)
+    assert job_task_progress({"tasks": []}) == (0, 0, None)
+
+
+def test_board_tech_filter_supports_all_unassigned_and_specific_tech():
+    jobs = [
+        {"id": "j1", "techId": "t1"},
+        {"id": "j2", "techId": "t2"},
+        {"id": "j3", "techId": None},
+    ]
+    assert len(filter_jobs_by_tech(jobs, "all")) == 3
+    assert [j["id"] for j in filter_jobs_by_tech(jobs, "t1")] == ["j1"]
+    assert [j["id"] for j in filter_jobs_by_tech(jobs, "unassigned")] == ["j3"]
+
+
+def test_task_checkoff_permissions():
+    techs = [
+        {"id": "t1", "email": "Alice@Example.com"},
+        {"id": "t2", "email": "bob@example.com"},
+    ]
+    job = {"techId": "t1"}
+    assert can_check_job_tasks(job, "alice@example.com", techs)
+    assert not can_check_job_tasks(job, "bob@example.com", techs)
+    assert can_check_job_tasks(job, "manager@example.com", techs, is_admin=True)
+    assert not can_check_job_tasks({"techId": None}, "alice@example.com", techs)

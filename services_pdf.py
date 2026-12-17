@@ -11,7 +11,7 @@ from PIL import Image
 # time and most runs never build a PDF.
 
 from object_store import get_view_url
-from core import now_local, LOGO_PATH, remember_photo_bytes, photo_bytes_for_key, get_image_bytes
+from core import now_local, LOGO_PATH, remember_photo_bytes, photo_bytes_for_key, get_image_bytes, job_task_progress
 
 @st.cache_data(show_spinner="Generating PDF...")
 def generate_job_pdf(job, tech, location, report):
@@ -673,6 +673,20 @@ def _generate_job_brief_pdf(job, tech, location, site_jobs):
     if job.get('description'):
         section('Scope / description')
         text_block(job['description'])
+
+    tasks = [t for t in (job.get('tasks') or []) if isinstance(t, dict)]
+    if tasks:
+        done, total, percent = job_task_progress(job)
+        section('Scope checklist')
+        story.append(Paragraph(f"{percent}% complete — {done} of {total} tasks", value_style))
+        task_rows = [(
+            'DONE' if task.get('completed') else 'OPEN',
+            task.get('title', 'Untitled task'),
+            task.get('completed_by') or '',
+            str(task.get('completed_at') or '')[:16].replace('T', ' '),
+        ) for task in tasks]
+        data_table(['Status', 'Task', 'Completed By', 'Completed At'], task_rows,
+                   [available * 0.12, available * 0.48, available * 0.22, available * 0.18])
 
     job_contacts = job.get('contacts') or []
     if job_contacts:

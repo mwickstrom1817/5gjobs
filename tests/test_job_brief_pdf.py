@@ -26,6 +26,10 @@ def test_job_brief_contains_job_site_credentials_and_history(monkeypatch):
         "parts": [{"name": "Cat6 cable", "qty": 2, "status": "Staged", "vendor": "ADI", "cost": "$100", "notes": "Plenum"}],
         "documents": [{"name": "Current Scope.pdf", "key": "docs/current"}],
         "reports": [{"timestamp": "2026-10-25T12:00:00", "authorEmail": "tech@example.com", "content": "Current work <tag>"}],
+        "tasks": [
+            {"title": "Install NVR", "completed": True, "completed_by": "tech@example.com", "completed_at": "2026-10-25T12:00:00"},
+            {"title": "Configure remote viewing", "completed": False},
+        ],
     }
     tech = {"id": "t1", "name": "Alice"}
     location = {
@@ -61,6 +65,10 @@ def test_job_brief_contains_job_site_credentials_and_history(monkeypatch):
     assert "Current work &lt;tag&gt;" in joined
     assert "Previous site note" in joined
     assert "5GS-1" in joined
+    assert "SCOPE CHECKLIST" in joined
+    assert "50% complete — 1 of 2 tasks" in joined
+    assert "Install NVR" in joined
+    assert "Configure remote viewing" in joined
 
 
 def test_job_brief_handles_missing_optional_data():
