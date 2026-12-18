@@ -39,7 +39,7 @@ from core import (
     _square_icon, get_logo_data_uri, LOGO_PATH, ICON_PATH,
     get_job_stale_days, STALE_JOB_DAYS,
     get_tech, get_location, agreement_days_left, AGREEMENT_RENEWAL_DAYS,
-    PRIORITY_COLORS, get_status_color, filter_jobs_by_tech,
+    PRIORITY_COLORS, get_status_color, filter_jobs_by_tech, job_task_progress,
     sign_oauth_state, verify_oauth_state,
 )
 
@@ -928,6 +928,13 @@ def main():
             f'<div style="font-size:11px;color:#a1a1aa;margin-top:5px;letter-spacing:0.8px;">{lbl}</div></div>'
             for lbl, v, c in _tiles)
         st.markdown(f'<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;">{_tiles_html}</div>', unsafe_allow_html=True)
+
+        ready_jobs = [j for j in filtered_jobs
+                      if j.get('status') != 'Completed' and job_task_progress(j)[2] == 100]
+        if ready_jobs:
+            st.write("##### ✅ Ready for Final Sign-off")
+            st.caption(f"{len(ready_jobs)} job(s) have completed scope checklists.")
+            render_job_grid(ready_jobs[:6], key_suffix="ready_signoff", allow_delete=is_admin)
 
         # Stale job alerts: badged rows (red = ancient, amber = recent)
         if stale_list:

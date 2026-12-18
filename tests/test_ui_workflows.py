@@ -136,7 +136,7 @@ def test_tasks_tab_renders_checklist_and_progress():
         "id": "j1", "title": "Access control repair", "description": "HID controller",
         "type": "Service", "priority": "Medium", "status": "In Progress",
         "locationId": "l1", "techId": "t1", "date": "2026-10-01T09:00:00",
-        "reports": [], "contacts": [], "documents": [],
+        "reports": [], "contacts": [], "documents": [{"name": "Quote.pdf", "key": "docs/quote"}],
         "tasks": [
             {"id": "task1", "title": "Install controller", "completed": True},
             {"id": "task2", "title": "Configure remote access", "completed": False},
@@ -150,3 +150,36 @@ def test_tasks_tab_renders_checklist_and_progress():
     assert "Scope Checklist" in rendered
     assert any(c.label == "Install controller" for c in at.checkbox)
     assert any(c.label == "Configure remote access" for c in at.checkbox)
+    assert any(s.label == "Quote document" for s in at.selectbox)
+
+
+def test_checklist_ops_dashboard_renders_queues():
+    at = make_app()
+    at.session_state["jobs"] = [
+        {"id": "needed", "title": "Needs checklist", "status": "In Progress", "tasks": [], "locationId": "l1", "techId": "t1"},
+        {"id": "ready", "title": "Ready job", "status": "In Progress", "tasks": [{"completed": True}], "locationId": "l1", "techId": "t1"},
+    ]
+    for job in at.session_state["jobs"]:
+        job.update({"priority": "Medium", "type": "Service", "date": "2026-10-01T09:00:00",
+                    "reports": [], "contacts": [], "documents": []})
+    at.session_state["admin_view"] = "tasks"
+    at.run()
+    assert not at.exception, f"Checklist Ops raised: {[str(e.value) for e in at.exception]}"
+    rendered = "\n".join(str(m.value) for m in at.markdown)
+    assert "Checklist Needed" in rendered
+    assert "Ready for Final Sign-off" in rendered
+    assert any(m.label == "Checklist Coverage" for m in at.metric)
+
+
+def test_today_shows_ready_for_signoff_jobs():
+    at = make_app()
+    at.session_state["jobs"] = [{
+        "id": "ready", "title": "Ready job", "description": "Done scope",
+        "type": "Service", "priority": "Medium", "status": "In Progress",
+        "locationId": "l1", "techId": "t1", "date": "2026-10-01T09:00:00",
+        "reports": [], "contacts": [], "documents": [], "tasks": [{"completed": True}],
+    }]
+    at.run()
+    assert not at.exception
+    rendered = "\n".join(str(m.value) for m in at.markdown)
+    assert "Ready for Final Sign-off" in rendered

@@ -144,6 +144,11 @@ def inject_global_styles():
             font-size: 16px !important;
             padding: 8px 16px !important;
           }
+          [data-testid="stCheckbox"] label {
+            min-height: var(--tap-target) !important;
+            align-items: center !important;
+            font-size: 16px !important;
+          }
           input[type="text"],
           input[type="email"],
           input[type="tel"],

@@ -79,12 +79,12 @@ def test_daily_report_pdf_uses_task_list_snapshot(monkeypatch):
     assert "Current task" not in text
 
 
-def test_completion_report_pdf_omits_scope_percentage(monkeypatch):
+def test_completion_report_pdf_omits_percentage_but_includes_final_checklist(monkeypatch):
     text = _render_pdf_text(
         _job(),
         {"content": "Final notes", "completion_checklist": ["Customer signed"]},
         monkeypatch,
     )
     assert "SCOPE COMPLETION" not in text
-    assert "SCOPE CHECKLIST" not in text
+    assert "FINAL SCOPE CHECKLIST" in text
     assert "25% (1/4 tasks)" not in text

@@ -155,41 +155,41 @@ def generate_job_pdf(job, tech, location, report):
             field_rows.append(("Scope Completion", f"{task_percent}% ({task_done}/{task_total} tasks)", "", ""))
     story.append(info_table(field_rows))
 
-    if not is_completion:
-        snapshot = report.get('task_snapshot')
-        tasks = snapshot if isinstance(snapshot, list) else (job.get('tasks') or [])
-        tasks = [task for task in tasks if isinstance(task, dict)]
-        if tasks:
-            story.append(Paragraph("SCOPE CHECKLIST", s_section))
-            checklist_rows = [[
-                Paragraph("STATUS", s_label), Paragraph("TASK", s_label),
-                Paragraph("COMPLETED BY", s_label), Paragraph("COMPLETED AT", s_label),
-            ]]
-            for task in tasks:
-                completed = bool(task.get('completed'))
-                status_color = "#15803d" if completed else "#71717a"
-                status_text = "DONE" if completed else "OPEN"
-                checklist_rows.append([
-                    Paragraph(f'<font color="{status_color}">{status_text}</font>', s_body),
-                    Paragraph(esc(task.get('title', 'Untitled task')), s_body),
-                    Paragraph(esc(task.get('completed_by') or ''), s_body),
-                    Paragraph(esc(str(task.get('completed_at') or '')[:16].replace('T', ' ')), s_body),
-                ])
-            checklist_table = Table(
-                checklist_rows,
-                colWidths=[avail * 0.12, avail * 0.48, avail * 0.22, avail * 0.18],
-                repeatRows=1,
-            )
-            checklist_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), LIGHT),
-                ('GRID', (0, 0), (-1, -1), 0.5, BORDER),
-                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-                ('TOPPADDING', (0, 0), (-1, -1), 5),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-                ('LEFTPADDING', (0, 0), (-1, -1), 6),
-                ('RIGHTPADDING', (0, 0), (-1, -1), 6),
-            ]))
-            story.append(checklist_table)
+    snapshot = report.get('task_snapshot')
+    tasks = snapshot if isinstance(snapshot, list) else (job.get('tasks') or [])
+    tasks = [task for task in tasks if isinstance(task, dict)]
+    if tasks:
+        checklist_title = "FINAL SCOPE CHECKLIST" if is_completion else "SCOPE CHECKLIST"
+        story.append(Paragraph(checklist_title, s_section))
+        checklist_rows = [[
+            Paragraph("STATUS", s_label), Paragraph("TASK", s_label),
+            Paragraph("COMPLETED BY", s_label), Paragraph("COMPLETED AT", s_label),
+        ]]
+        for task in tasks:
+            completed = bool(task.get('completed'))
+            status_color = "#15803d" if completed else "#71717a"
+            status_text = "DONE" if completed else "OPEN"
+            checklist_rows.append([
+                Paragraph(f'<font color="{status_color}">{status_text}</font>', s_body),
+                Paragraph(esc(task.get('title', 'Untitled task')), s_body),
+                Paragraph(esc(task.get('completed_by') or ''), s_body),
+                Paragraph(esc(str(task.get('completed_at') or '')[:16].replace('T', ' ')), s_body),
+            ])
+        checklist_table = Table(
+            checklist_rows,
+            colWidths=[avail * 0.12, avail * 0.48, avail * 0.22, avail * 0.18],
+            repeatRows=1,
+        )
+        checklist_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), LIGHT),
+            ('GRID', (0, 0), (-1, -1), 0.5, BORDER),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('TOPPADDING', (0, 0), (-1, -1), 5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+            ('LEFTPADDING', (0, 0), (-1, -1), 6),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+        ]))
+        story.append(checklist_table)
 
     # AI work summary (accent-boxed)
     ai_summary = report.get("ai_summary")

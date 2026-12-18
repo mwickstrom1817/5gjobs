@@ -12,6 +12,7 @@ from core import (
     agreement_days_left, AGREEMENT_TYPES, BILLING_CYCLES,
     AGREEMENT_RENEWAL_DAYS, job_value_summary, compute_hours_rows,
     save_document_locally, resolve_image_source, esc_html, job_status_since,
+    checklist_operations, job_task_progress,
 )
 from services_ai import get_api_key, get_available_model
 from services_pdf import generate_sop_pdf
@@ -225,6 +226,50 @@ def render_sops_view(is_admin):
                             st.rerun()
                         st.error("Procedure changes could not be saved. Please try again.")
                     _sop_form(s, f"edit_sop_{s['id']}", _update, "Save Changes")
+
+
+def render_task_ops_dashboard():
+    """Admin checklist coverage and work queues."""
+    st.subheader("✅ Checklist Operations")
+    st.caption("Track checklist coverage, unfinished scopes, and jobs ready for final sign-off.")
+    ops = checklist_operations(st.session_state.jobs)
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Checklist Coverage", "—" if ops['coverage'] is None else f"{ops['coverage']}%")
+    m2.metric("Active Jobs", len(ops['active']))
+    m3.metric("Checklists Needed", len(ops['needing']))
+    m4.metric("Ready for Sign-off", len(ops['ready']))
+    st.caption(f"{ops['with_checklist']} of {len(ops['active'])} active jobs have a checklist.")
+
+    tech_by_id = {t['id']: t for t in st.session_state.techs}
+    loc_by_id = {l['id']: l for l in st.session_state.locations}
+
+    def queue(title, jobs, empty_text, slug):
+        st.write(f"##### {title} ({len(jobs)})")
+        if not jobs:
+            st.caption(empty_text)
+            return
+        for job in jobs:
+            done, total, percent = job_task_progress(job)
+            tech = tech_by_id.get(job.get('techId'))
+            loc = loc_by_id.get(job.get('locationId'))
+            with st.container(border=True):
+                c1, c2 = st.columns([4, 1])
+                c1.write(f"**{job.get('title', 'Untitled Job')}**")
+                progress = f"{done}/{total} tasks · {percent}%" if total else "No checklist"
+                c1.caption(
+                    f"{loc.get('name') if loc else 'Unknown site'} · "
+                    f"{tech.get('name') if tech else 'Unassigned'} · {progress}"
+                )
+                if c2.button("Open", key=f"task_ops_{slug}_{job['id']}", use_container_width=True):
+                    st.session_state._open_job_details_id = job['id']
+                    st.session_state[f"jobsection_{job['id']}"] = "tasks"
+                    st.rerun()
+
+    queue("📝 Checklist Needed", ops['needing'], "Every active job has a checklist.", "needed")
+    queue("✅ Ready for Final Sign-off", ops['ready'], "No checklists are waiting for sign-off.", "ready")
+    queue("⚠️ Completed with Open Tasks", ops['incomplete_completed'],
+          "No completed jobs have open scope tasks.", "incomplete")
 
 
 BROWSER_TABLES = ["Jobs", "Reports", "Parts", "Time", "Photos", "Invoices", "Assets", "Sites", "Techs", "SOPs"]

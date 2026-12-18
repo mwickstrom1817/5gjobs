@@ -278,8 +278,17 @@ def update_job_status_callback(job_id, widget_key):
         
     job_idx = next((i for i, j in enumerate(st.session_state.jobs) if j['id'] == job_id), -1)
     if job_idx != -1:
+        job = st.session_state.jobs[job_idx]
+        done, total, _percent = job_task_progress(job)
+        if new_status == 'Completed' and total and done < total:
+            st.warning(
+                f"{total - done} scope task(s) are still open. Use Job Details > Daily "
+                "to review and confirm before completing this job."
+            )
+            st.session_state[widget_key] = job.get('status')
+            return
         actor = st.session_state.user_info.get('email') if "user_info" in st.session_state else None
-        if apply_job_status(st.session_state.jobs[job_idx], new_status, actor):
+        if apply_job_status(job, new_status, actor):
             save_state()
 
 def update_part_status_callback(job_id, part_id, widget_key):
@@ -424,6 +433,44 @@ def can_check_job_tasks(job, email, techs, is_admin=False):
         return False
     assigned = next((t for t in techs if t.get('id') == job.get('techId')), None)
     return bool(assigned and (assigned.get('email') or '').strip().casefold() == normalized)
+
+
+def record_task_event(job, action, actor, task=None, details=""):
+    """Append an auditable task-list change to the job."""
+    event = {
+        'timestamp': now_local().isoformat(),
+        'actor': actor or 'Unknown',
+        'action': action,
+        'task_id': (task or {}).get('id'),
+        'task_title': (task or {}).get('title', ''),
+        'details': details,
+    }
+    history = job.setdefault('task_history', [])
+    history.append(event)
+    if len(history) > 200:
+        del history[:-200]
+    return event
+
+
+def checklist_operations(jobs):
+    """Return checklist coverage and the admin work queues."""
+    active = [j for j in jobs if j.get('status') != 'Completed']
+    needing = [j for j in active if job_task_progress(j)[1] == 0]
+    ready = [j for j in active if job_task_progress(j)[2] == 100]
+    incomplete_completed = [
+        j for j in jobs if j.get('status') == 'Completed'
+        and job_task_progress(j)[1] > 0 and job_task_progress(j)[2] < 100
+    ]
+    with_checklist = sum(job_task_progress(j)[1] > 0 for j in active)
+    coverage = round(with_checklist / len(active) * 100) if active else None
+    return {
+        'active': active,
+        'needing': needing,
+        'ready': ready,
+        'incomplete_completed': incomplete_completed,
+        'with_checklist': with_checklist,
+        'coverage': coverage,
+    }
 
 
 # Invoicing pipeline (admin/office-manager facing). Only applies once a job is

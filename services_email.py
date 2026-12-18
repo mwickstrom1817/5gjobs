@@ -12,7 +12,7 @@ from email.mime.application import MIMEApplication
 
 from core import (
     get_config_val, get_logger, now_local, get_google_maps_url,
-    compute_hours_rows, PRIORITY_COLORS, get_status_color,
+    compute_hours_rows, PRIORITY_COLORS, get_status_color, job_task_progress,
 )
 from services_pdf import generate_job_pdf
 
@@ -208,18 +208,22 @@ def build_ops_summary_email(jobs, techs, locations, today_str):
 
     subject = f"🗓️ Daily Operations Summary - {today_str}"
 
+    def progress_label(job):
+        done, total, percent = job_task_progress(job)
+        return f" · Tasks {done}/{total} ({percent}%)" if total else ""
+
     # ---- Plain text fallback ----
     lines = [f"5G Security - Daily Operations Summary ({today_str})", "",
              f"{len(active)} active job(s), {len(crit)} critical/high, {len(techs)} tech(s).", ""]
     for tid in ordered_tids:
         lines.append(f"{tech_by_id[tid]['name']} ({len(groups[tid])}):")
         for j in groups[tid]:
-            lines.append(f"  - {j['title']} [{j.get('priority')}/{j.get('status')}] @ {loc_name(j)}")
+            lines.append(f"  - {j['title']} [{j.get('priority')}/{j.get('status')}] @ {loc_name(j)}{progress_label(j)}")
         lines.append("")
     if unassigned:
         lines.append(f"Unassigned ({len(unassigned)}):")
         for j in unassigned:
-            lines.append(f"  - {j['title']} [{j.get('priority')}/{j.get('status')}] @ {loc_name(j)}")
+            lines.append(f"  - {j['title']} [{j.get('priority')}/{j.get('status')}] @ {loc_name(j)}{progress_label(j)}")
         lines.append("")
     lines.append("Open the 5G Security Job Board for full details.")
     plain = "\n".join(lines)
@@ -228,10 +232,13 @@ def build_ops_summary_email(jobs, techs, locations, today_str):
     def job_row(j):
         p_color = PRIORITY_COLORS.get(j.get('priority'), "#52525b")
         s_color = get_status_color(j.get('status'))
+        done, total, percent = job_task_progress(j)
+        progress_html = (f'<div style="font-size:11px;color:#71717a;margin-top:2px;">✅ {done}/{total} tasks · {percent}%</div>'
+                         if total else '')
         return (f'<tr>'
                 f'<td style="padding:5px 8px;border-bottom:1px solid #eee;font-size:13px;color:#18181b;">'
                 f'<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:{p_color};margin-right:6px;"></span>'
-                f'{esc(j.get("title",""))}</td>'
+                f'{esc(j.get("title",""))}{progress_html}</td>'
                 f'<td style="padding:5px 8px;border-bottom:1px solid #eee;font-size:12px;color:#555;">{esc(loc_name(j))}</td>'
                 f'<td style="padding:5px 8px;border-bottom:1px solid #eee;font-size:11px;text-align:right;">'
                 f'<span style="background:{s_color};color:white;padding:1px 7px;border-radius:8px;white-space:nowrap;">{esc(j.get("status",""))}</span></td>'
@@ -351,6 +358,51 @@ def send_assignment_email(job, tech, location):
     except Exception as e:
         st.error(f"Failed to send email: {str(e)}")
         return False
+
+def send_task_checklist_complete_email(job, location, recipients):
+    """Notify the office/admin team that a job checklist reached 100%."""
+    recipients = [r for r in dict.fromkeys(recipients or []) if r]
+    if not recipients:
+        return 0, "No admin recipients configured."
+    smtp_server = get_config_val("SMTP_SERVER")
+    smtp_port = get_config_val("SMTP_PORT", 587)
+    sender_email = get_config_val("SMTP_EMAIL")
+    sender_password = get_config_val("SMTP_PASSWORD")
+    if not (smtp_server and sender_email and sender_password):
+        return 0, "SMTP is not configured."
+
+    location_name = location.get('name', 'Unknown site') if location else 'Unknown site'
+    subject = f"Checklist complete: {job.get('title', 'Job')}"
+    body = (
+        f"The scope checklist for {job.get('title', 'Job')} at {location_name} is complete.\n\n"
+        "The job is ready for final sign-off."
+    )
+    sent = 0
+    try:
+        if int(smtp_port) == 465:
+            server = smtplib.SMTP_SSL(smtp_server, int(smtp_port), timeout=20)
+            server.ehlo()
+        else:
+            server = smtplib.SMTP(smtp_server, int(smtp_port), timeout=20)
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+        server.login(sender_email, sender_password)
+        for recipient in recipients:
+            try:
+                msg = MIMEText(body, 'plain')
+                msg['From'] = sender_email
+                msg['To'] = recipient
+                msg['Subject'] = subject
+                server.send_message(msg)
+                sent += 1
+            except Exception:
+                continue
+        server.quit()
+        return sent, None if sent else "No notification could be delivered."
+    except Exception as e:
+        return sent, str(e)
+
 
 def send_completion_email(job, tech, location, report_data, timer=None):
     """Sends an email notification to Admins when a job is completed, with PDF attachment."""

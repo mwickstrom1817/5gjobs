@@ -12,7 +12,7 @@ from core import (
     get_logger, StepTimer, location_has_system_info, job_is_warranty,
     esc_html,
     parts_summary, PART_STATUSES, PART_STATUS_COLORS,
-    job_task_progress, can_check_job_tasks,
+    job_task_progress, can_check_job_tasks, record_task_event,
     update_part_status_callback, job_invoice, set_job_invoice,
     INVOICE_STATUSES, INVOICE_STATUS_COLORS, INVOICE_STATUS_ICONS,
     format_money, SEMANTIC, ASSET_TYPES, SYSTEM_PRESETS,
@@ -30,7 +30,7 @@ from services_geo import get_lat_lon_from_address, get_weather
 from services_pdf import generate_job_pdf, generate_job_brief_pdf
 from services_email import (
     create_mailto_link, send_assignment_email, send_completion_email,
-    send_daily_report_email,
+    send_daily_report_email, send_task_checklist_complete_email,
 )
 from services_push import push_assignment
 from ui_widgets import time_select
@@ -1146,9 +1146,31 @@ Desc: {job['description']}"""
         else:
             st.info("No checklist has been created for this job yet.")
 
-        if can_manage and job.get('documents'):
-            with st.expander("📄 Quote & reference documents"):
-                for doc in job.get('documents', []):
+        documents = job.get('documents') or []
+        quote_doc = next((d for d in documents if d.get('key') == job.get('quote_document_key')), None)
+        if quote_doc:
+            quote_url = _safe_resolve_image_source(quote_doc.get('key'))
+            if quote_url:
+                st.link_button(f"📄 View Quote — {quote_doc.get('name', 'Document')}", quote_url, use_container_width=True)
+
+        if can_manage and documents:
+            with st.expander("📄 Quote & reference documents", expanded=not quote_doc):
+                with st.form(key=f"quote_document_form_{job_id}"):
+                    options = [None] + [d.get('key') for d in documents]
+                    current_key = job.get('quote_document_key')
+                    option_index = options.index(current_key) if current_key in options else 0
+                    selected_quote = st.selectbox(
+                        "Quote document", options, index=option_index,
+                        format_func=lambda key: next((d.get('name', 'Document') for d in documents if d.get('key') == key), 'No quote selected'),
+                    )
+                    if st.form_submit_button("Save Quote Link"):
+                        st.session_state.jobs[job_index]['quote_document_key'] = selected_quote
+                        if not save_state(invalidate_briefing=False):
+                            return
+                        st.toast("Quote document linked.", icon="📄")
+                        st.rerun(scope="fragment")
+                st.caption("All reference documents")
+                for doc in documents:
                     url = _safe_resolve_image_source(doc.get('key'))
                     if url:
                         st.link_button(f"📎 {doc.get('name', 'Document')}", url, use_container_width=True)
@@ -1172,22 +1194,26 @@ Desc: {job['description']}"""
                             st.warning("Enter at least one task.")
                         else:
                             target = st.session_state.jobs[job_index].setdefault('tasks', [])
-                            target.extend({
-                                'id': f"task{now_local().timestamp()}_{os.urandom(4).hex()}",
-                                'title': title,
-                                'completed': False,
-                                'created_by': _viewer_email,
-                                'created_at': now_local().isoformat(),
-                                'completed_by': None,
-                                'completed_at': None,
-                            } for title in titles)
+                            for title in titles:
+                                new_task = {
+                                    'id': f"task{now_local().timestamp()}_{os.urandom(4).hex()}",
+                                    'title': title,
+                                    'completed': False,
+                                    'created_by': _viewer_email,
+                                    'created_at': now_local().isoformat(),
+                                    'completed_by': None,
+                                    'completed_at': None,
+                                }
+                                target.append(new_task)
+                                record_task_event(job, 'created', _viewer_email, new_task)
                             if not save_state(invalidate_briefing=False):
                                 return
                             st.toast(f"Added {len(titles)} task(s).", icon="✅")
                             st.rerun(scope="fragment")
 
+        open_only = st.checkbox("Open tasks only", key=f"tasks_open_only_{job_id}")
         for index, task in enumerate(tasks):
-            if not isinstance(task, dict):
+            if not isinstance(task, dict) or (open_only and task.get('completed')):
                 continue
             if can_manage:
                 main_col, up_col, down_col, delete_col = st.columns([6, 0.65, 0.65, 0.8])
@@ -1204,11 +1230,21 @@ Desc: {job['description']}"""
                     disabled=not can_check,
                 )
                 if can_check and checked != bool(task.get('completed')):
+                    previous_percent = job_task_progress(job)[2]
                     task['completed'] = checked
                     task['completed_by'] = _viewer_email if checked else None
                     task['completed_at'] = now_local().isoformat() if checked else None
+                    record_task_event(job, 'completed' if checked else 'reopened', _viewer_email, task)
+                    new_percent = job_task_progress(job)[2]
                     if not save_state(invalidate_briefing=False):
                         return
+                    if checked and new_percent == 100 and previous_percent != 100:
+                        sent, error = send_task_checklist_complete_email(
+                            job, loc, st.session_state.get('adminEmails', []))
+                        if sent:
+                            st.toast("Checklist complete — office manager notified.", icon="📧")
+                        elif error:
+                            st.warning(f"Checklist complete, but the manager notification was not sent: {error}")
                     st.rerun(scope="fragment")
                 if task.get('completed'):
                     completed_at = str(task.get('completed_at', ''))[:16].replace('T', ' ')
@@ -1222,7 +1258,11 @@ Desc: {job['description']}"""
                                 if not new_title.strip():
                                     st.error("Task title cannot be blank.")
                                 else:
+                                    old_title = task.get('title', '')
                                     task['title'] = new_title.strip()
+                                    if old_title != task['title']:
+                                        record_task_event(job, 'updated', _viewer_email, task,
+                                                          f"Renamed from '{old_title}'")
                                     if not save_state(invalidate_briefing=False):
                                         return
                                     st.toast("Task updated.", icon="✅")
@@ -1232,12 +1272,14 @@ Desc: {job['description']}"""
                 if up_col.button("↑", key=f"task_up_{job_id}_{task['id']}", disabled=index == 0):
                     tasks[index - 1], tasks[index] = tasks[index], tasks[index - 1]
                     st.session_state.jobs[job_index]['tasks'] = tasks
+                    record_task_event(job, 'reordered', _viewer_email, task, 'Moved up')
                     if not save_state(invalidate_briefing=False):
                         return
                     st.rerun(scope="fragment")
                 if down_col.button("↓", key=f"task_down_{job_id}_{task['id']}", disabled=index == len(tasks) - 1):
                     tasks[index + 1], tasks[index] = tasks[index], tasks[index + 1]
                     st.session_state.jobs[job_index]['tasks'] = tasks
+                    record_task_event(job, 'reordered', _viewer_email, task, 'Moved down')
                     if not save_state(invalidate_briefing=False):
                         return
                     st.rerun(scope="fragment")
@@ -1248,6 +1290,7 @@ Desc: {job['description']}"""
                         st.session_state[confirm_key] = True
                         st.warning("This task is completed. Click delete again to remove it.")
                     else:
+                        record_task_event(job, 'deleted', _viewer_email, task)
                         st.session_state.jobs[job_index]['tasks'] = [
                             item for item in tasks if item.get('id') != task['id']
                         ]
@@ -1256,6 +1299,16 @@ Desc: {job['description']}"""
                         st.session_state.pop(confirm_key, None)
                         st.toast("Task deleted.", icon="🗑️")
                         st.rerun(scope="fragment")
+
+        if can_manage and job.get('task_history'):
+            with st.expander("🕒 Task history"):
+                for event in reversed(job.get('task_history', [])[-20:]):
+                    details = f" — {event.get('details')}" if event.get('details') else ""
+                    st.caption(
+                        f"{str(event.get('timestamp', ''))[:16].replace('T', ' ')} · "
+                        f"{event.get('actor', 'Unknown')} · {event.get('action', '').title()} · "
+                        f"{event.get('task_title', '')}{details}"
+                    )
 
         if not can_check and tasks:
             st.caption("Only the assigned technician or an administrator can check off tasks.")
@@ -1955,6 +2008,16 @@ Desc: {job['description']}"""
             c_yes, c_no = form_row([1, 1])
             if c_yes.button("✅ Yes, Submit Report", key="conf_yes", type="primary"):
                 if new_status == "Completed":
+                    done, total, _percent = job_task_progress(job)
+                    incomplete_key = f"confirm_incomplete_close_{job_id}"
+                    if total and done < total and not st.session_state.get(incomplete_key):
+                        st.session_state[incomplete_key] = True
+                        st.warning(
+                            f"{total - done} scope task(s) are still open. "
+                            "Click 'Yes, Submit Report' again to complete the job anyway."
+                        )
+                        return
+                    st.session_state.pop(incomplete_key, None)
                     del st.session_state[confirm_key]
                     # Completion goes through the sign-off flow (checklist,
                     # customer signature, completion email) - never just an email.
@@ -1976,6 +2039,7 @@ Desc: {job['description']}"""
                     st.rerun(scope="fragment")
 
             if c_no.button("❌ Cancel", key="conf_no"):
+                st.session_state.pop(f"confirm_incomplete_close_{job_id}", None)
                 del st.session_state[confirm_key]
                 st.rerun(scope="fragment")
 

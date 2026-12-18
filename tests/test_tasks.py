@@ -1,4 +1,7 @@
-from core import can_check_job_tasks, filter_jobs_by_tech, job_task_progress
+from core import (
+    can_check_job_tasks, checklist_operations, filter_jobs_by_tech,
+    job_task_progress, record_task_event,
+)
 
 
 def test_task_progress_is_equal_weighted():
@@ -32,3 +35,28 @@ def test_task_checkoff_permissions():
     assert not can_check_job_tasks(job, "bob@example.com", techs)
     assert can_check_job_tasks(job, "manager@example.com", techs, is_admin=True)
     assert not can_check_job_tasks({"techId": None}, "alice@example.com", techs)
+
+
+def test_checklist_operations_queues_and_coverage():
+    jobs = [
+        {"id": "needed", "status": "In Progress", "tasks": []},
+        {"id": "ready", "status": "In Progress", "tasks": [{"completed": True}]},
+        {"id": "partial", "status": "In Progress", "tasks": [{"completed": True}, {"completed": False}]},
+        {"id": "closed-open", "status": "Completed", "tasks": [{"completed": False}]},
+    ]
+    ops = checklist_operations(jobs)
+    assert ops['coverage'] == 67
+    assert [j['id'] for j in ops['needing']] == ['needed']
+    assert [j['id'] for j in ops['ready']] == ['ready']
+    assert [j['id'] for j in ops['incomplete_completed']] == ['closed-open']
+
+
+def test_record_task_event_adds_audit_details():
+    job = {}
+    task = {"id": "task1", "title": "Install NVR"}
+    event = record_task_event(job, 'updated', 'manager@example.com', task, 'Renamed')
+    assert job['task_history'][-1] == event
+    assert event['actor'] == 'manager@example.com'
+    assert event['action'] == 'updated'
+    assert event['task_title'] == 'Install NVR'
+    assert event['details'] == 'Renamed'

@@ -22,7 +22,7 @@ from ui_styles import form_row
 from ui_dialogs import edit_location_dialog
 from ui_views import (
     render_service_agreements, render_hours_report, render_data_browser,
-    render_analytics_dashboard, render_invoicing_view,
+    render_analytics_dashboard, render_invoicing_view, render_task_ops_dashboard,
 )
 
 def _admin_access():
@@ -596,6 +596,7 @@ def render_admin_panel():
     # Tile-based navigation: a grid of cards instead of one long scroll
     tiles = [
         ("warranty", "🛡️", "Warranty Radar", _admin_warranty),
+        ("tasks", "✅", "Checklist Ops", render_task_ops_dashboard),
         ("techs", "👷", "Technicians", _admin_techs),
         ("locations", "📍", "Locations", _admin_locations),
         ("agreements", "📄", "Service Agreements", render_service_agreements),

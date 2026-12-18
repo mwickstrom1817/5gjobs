@@ -109,6 +109,15 @@ def test_oauth_state_token_is_self_contained_and_tamper_evident():
     assert not core.verify_oauth_state(None, "test-secret")
 
 
+def test_board_completion_is_blocked_with_open_tasks():
+    job = {"id": "j1", "status": "In Progress", "tasks": [{"completed": False}]}
+    st.session_state.jobs = [job]
+    st.session_state.status_test = "Completed"
+    core.update_job_status_callback("j1", "status_test")
+    assert job['status'] == "In Progress"
+    assert st.session_state.status_test == "In Progress"
+
+
 def test_add_job_dismiss_clears_open_state():
     st.session_state._open_add_job = True
     st.session_state.assign_tech_add = "Alice"
