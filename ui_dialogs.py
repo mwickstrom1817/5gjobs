@@ -300,6 +300,8 @@ def add_job_dialog():
                 'contacts': contacts,
                 'reports': [],
                 'documents': doc_keys,
+                'intake_managed': job_type in ('Service', 'Project'),
+                'intake_created_at': now_local().isoformat(),
             }
             st.session_state.jobs.insert(0, new_job)
 
@@ -1143,6 +1145,8 @@ Desc: {job['description']}"""
             st.progress(percent / 100, text=f"{percent}% · {done} of {total} tasks complete")
             if percent == 100:
                 st.success("Checklist complete — ready for final sign-off.")
+        elif job.get('checklist_exempt'):
+            st.info(f"Checklist not required: {job.get('checklist_exemption_reason', 'No reason recorded')}")
         else:
             st.info("No checklist has been created for this job yet.")
 

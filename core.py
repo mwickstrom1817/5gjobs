@@ -455,21 +455,63 @@ def record_task_event(job, action, actor, task=None, details=""):
 def checklist_operations(jobs):
     """Return checklist coverage and the admin work queues."""
     active = [j for j in jobs if j.get('status') != 'Completed']
-    needing = [j for j in active if job_task_progress(j)[1] == 0]
+    managed = [j for j in active if j.get('intake_managed')]
+    needing = [j for j in managed if job_task_progress(j)[1] == 0 and not j.get('checklist_exempt')]
     ready = [j for j in active if job_task_progress(j)[2] == 100]
     incomplete_completed = [
         j for j in jobs if j.get('status') == 'Completed'
         and job_task_progress(j)[1] > 0 and job_task_progress(j)[2] < 100
     ]
-    with_checklist = sum(job_task_progress(j)[1] > 0 for j in active)
-    coverage = round(with_checklist / len(active) * 100) if active else None
+    with_checklist = sum(job_task_progress(j)[1] > 0 for j in managed)
+    addressed = sum(bool(job_task_progress(j)[1] > 0 or j.get('checklist_exempt')) for j in managed)
+    coverage = round(addressed / len(managed) * 100) if managed else None
     return {
         'active': active,
+        'managed': managed,
         'needing': needing,
         'ready': ready,
         'incomplete_completed': incomplete_completed,
         'with_checklist': with_checklist,
+        'addressed': addressed,
         'coverage': coverage,
+    }
+
+
+def job_intake_status(job, techs, locations):
+    """Assess a forward-managed job without changing legacy jobs or Board status."""
+    if (not job.get('intake_managed') or job.get('type') not in ('Service', 'Project')
+            or job.get('status') == 'Completed'):
+        return None
+
+    tech_ok = any(t.get('id') == job.get('techId') for t in techs)
+    date_ok = bool(str(job.get('date', '') or '').strip())
+    checklist_ok = job_task_progress(job)[1] > 0 or bool(job.get('checklist_exempt'))
+    missing = []
+    if not tech_ok:
+        missing.append('Technician')
+    if not date_ok:
+        missing.append('Scheduled Date')
+    if not checklist_ok:
+        missing.append('Checklist')
+
+    location = next((l for l in locations if l.get('id') == job.get('locationId')), None) or {}
+    has_contact = bool(
+        job.get('contacts') or job.get('contact_name') or job.get('contact_phone')
+        or location.get('contact_name') or location.get('contact_phone')
+    )
+    warnings = []
+    if not job.get('quote_document_key'):
+        warnings.append('Quote not linked')
+    if not has_contact:
+        warnings.append('No site contact')
+    if not job.get('parts_reviewed_at'):
+        warnings.append('Parts not reviewed')
+
+    return {
+        'ready': not missing,
+        'missing': missing,
+        'warnings': warnings,
+        'checklist_exempt': bool(job.get('checklist_exempt')),
     }
 
 

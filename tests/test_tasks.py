@@ -39,9 +39,10 @@ def test_task_checkoff_permissions():
 
 def test_checklist_operations_queues_and_coverage():
     jobs = [
-        {"id": "needed", "status": "In Progress", "tasks": []},
-        {"id": "ready", "status": "In Progress", "tasks": [{"completed": True}]},
-        {"id": "partial", "status": "In Progress", "tasks": [{"completed": True}, {"completed": False}]},
+        {"id": "needed", "status": "In Progress", "tasks": [], "intake_managed": True},
+        {"id": "ready", "status": "In Progress", "tasks": [{"completed": True}], "intake_managed": True},
+        {"id": "partial", "status": "In Progress", "tasks": [{"completed": True}, {"completed": False}], "intake_managed": True},
+        {"id": "legacy", "status": "In Progress", "tasks": []},
         {"id": "closed-open", "status": "Completed", "tasks": [{"completed": False}]},
     ]
     ops = checklist_operations(jobs)

@@ -49,7 +49,7 @@ from ui_styles import inject_global_styles
 from ui_dialogs import job_details_dialog, asset_dialog, add_job_dialog, edit_job_dialog
 from ui_cards import render_job_card, render_job_grid, render_map_view
 from ui_tv import render_tv_display
-from ui_views import render_sops_view, render_invoicing_view
+from ui_views import render_sops_view, render_invoicing_view, render_job_intake_view
 from ui_admin import render_admin_panel
 
 
@@ -868,11 +868,10 @@ def main():
     # Determine if current user is a tech
     current_tech = next((t for t in st.session_state.techs if t['email'].lower() == user_email.lower()), None)
 
-    # Navigation tabs. Invoicing is top-level (not buried in Admin) so the
-    # office manager can reach it in one click.
+    # Office groups forward-only job intake with the existing invoicing worklist.
     tabs_list = ["🌅 Today", "👷 Board", "🧰 Jobs", "📅 Schedule", "📚 SOPs"]
     if is_admin:
-        tabs_list.append("💵 Invoicing")
+        tabs_list.append("💼 Office")
         tabs_list.append("🛡️ Admin")
 
     tabs = st.tabs(tabs_list)
@@ -1197,10 +1196,14 @@ def main():
                 st.session_state._archive_limit = _archive_limit + 100
                 st.rerun()
 
-    # 6. Invoicing (admin / office manager)
+    # 6. Office (admin / office manager)
     if is_admin:
-        with tab_map["💵 Invoicing"]:
-            render_invoicing_view(user_email, key_suffix="tab")
+        with tab_map["💼 Office"]:
+            office_view = sub_nav(["📥 Intake", "💵 Invoicing"], "office_view")
+            if office_view == "📥 Intake":
+                render_job_intake_view()
+            else:
+                render_invoicing_view(user_email, key_suffix="tab")
 
     # 7. Admin (Only if Admin)
     if is_admin:

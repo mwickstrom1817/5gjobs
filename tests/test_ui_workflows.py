@@ -161,7 +161,7 @@ def test_checklist_ops_dashboard_renders_queues():
     ]
     for job in at.session_state["jobs"]:
         job.update({"priority": "Medium", "type": "Service", "date": "2026-10-01T09:00:00",
-                    "reports": [], "contacts": [], "documents": []})
+                    "reports": [], "contacts": [], "documents": [], "intake_managed": True})
     at.session_state["admin_view"] = "tasks"
     at.run()
     assert not at.exception, f"Checklist Ops raised: {[str(e.value) for e in at.exception]}"
@@ -183,3 +183,20 @@ def test_today_shows_ready_for_signoff_jobs():
     assert not at.exception
     rendered = "\n".join(str(m.value) for m in at.markdown)
     assert "Ready for Final Sign-off" in rendered
+
+
+def test_office_defaults_to_intake_then_invoicing():
+    at = make_app()
+    at.session_state["jobs"] = [{
+        "id": "new", "title": "New intake job", "description": "Scope",
+        "type": "Service", "priority": "Medium", "status": "Not Started",
+        "intake_managed": True, "locationId": "l1", "techId": None,
+        "date": "2026-12-20T09:00:00", "reports": [], "contacts": [],
+        "documents": [], "tasks": [],
+    }]
+    at.run()
+    assert not at.exception, f"Office tab raised: {[str(e.value) for e in at.exception]}"
+    nav = next(c for c in at.segmented_control if c.key == "office_view")
+    assert [option.split()[-1] for option in nav.options] == ["Intake", "Invoicing"]
+    assert nav.value.split()[-1] == "Intake"
+    assert any(m.label == "Needs Review" and m.value == "1" for m in at.metric)

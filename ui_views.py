@@ -12,7 +12,7 @@ from core import (
     agreement_days_left, AGREEMENT_TYPES, BILLING_CYCLES,
     AGREEMENT_RENEWAL_DAYS, job_value_summary, compute_hours_rows,
     save_document_locally, resolve_image_source, esc_html, job_status_since,
-    checklist_operations, job_task_progress,
+    checklist_operations, job_task_progress, job_intake_status,
 )
 from services_ai import get_api_key, get_available_model
 from services_pdf import generate_sop_pdf
@@ -228,6 +228,112 @@ def render_sops_view(is_admin):
                     _sop_form(s, f"edit_sop_{s['id']}", _update, "Save Changes")
 
 
+def render_job_intake_view():
+    """Forward-only office intake for newly created Service/Project jobs."""
+    st.subheader("📥 Job Intake")
+    st.caption("Only newly created Service and Project jobs appear here. Existing jobs are not audited retroactively.")
+
+    rows = []
+    for job in st.session_state.jobs:
+        status = job_intake_status(job, st.session_state.techs, st.session_state.locations)
+        if status is not None:
+            rows.append((job, status))
+    rows.sort(key=lambda row: str(row[0].get('intake_created_at', '')), reverse=True)
+    needs_review = [row for row in rows if not row[1]['ready']]
+    ready = [row for row in rows if row[1]['ready']]
+    exempt_count = sum(row[1]['checklist_exempt'] for row in rows)
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Needs Review", len(needs_review))
+    m2.metric("Ready for Field", len(ready))
+    m3.metric("Checklist Exceptions", exempt_count)
+
+    if not rows:
+        st.info("No intake-managed jobs yet. New Service and Project jobs will appear here automatically.")
+        return
+
+    tech_by_id = {t['id']: t for t in st.session_state.techs}
+    loc_by_id = {l['id']: l for l in st.session_state.locations}
+
+    def open_job(job, section='history'):
+        st.session_state._open_job_details_id = job['id']
+        st.session_state[f"jobsection_{job['id']}"] = section
+        st.rerun()
+
+    for job, status in needs_review:
+        tech = tech_by_id.get(job.get('techId'))
+        loc = loc_by_id.get(job.get('locationId'))
+        with st.container(border=True):
+            st.write(f"**{job.get('title', 'Untitled Job')}**")
+            st.caption(
+                f"{loc.get('name') if loc else 'Unknown site'} · {job.get('type', '')} · "
+                f"{tech.get('name') if tech else 'Unassigned'}"
+            )
+            if status['missing']:
+                badges = ' '.join(f'<span style="background:#7f1d1d;color:#fecaca;padding:2px 8px;'
+                                  f'border-radius:5px;font-size:12px;">Missing: {esc_html(item)}</span>'
+                                  for item in status['missing'])
+                st.markdown(badges, unsafe_allow_html=True)
+            if status['warnings']:
+                st.caption('Warnings: ' + ' · '.join(status['warnings']))
+
+            section = 'tasks' if 'Checklist' in status['missing'] or 'Quote not linked' in status['warnings'] else 'history'
+            if st.button("Open Job", key=f"intake_open_{job['id']}", use_container_width=True):
+                open_job(job, section)
+
+            with st.expander("Intake actions"):
+                if not job.get('checklist_exempt'):
+                    reason = st.text_input("Checklist exemption reason", key=f"intake_exempt_reason_{job['id']}",
+                                           placeholder="e.g. Small service call")
+                    if st.button("Mark Checklist Not Required", key=f"intake_exempt_{job['id']}"):
+                        if not reason.strip():
+                            st.error("Enter a short reason for the exemption.")
+                        else:
+                            job['checklist_exempt'] = True
+                            job['checklist_exemption_reason'] = reason.strip()
+                            job['checklist_exempt_by'] = st.session_state.user_info.get('email', '')
+                            job['checklist_exempt_at'] = now_local().isoformat()
+                            if not save_state(invalidate_briefing=False):
+                                return
+                            st.toast("Checklist requirement exempted.", icon="✅")
+                            st.rerun()
+                else:
+                    st.caption(f"Checklist exempt: {job.get('checklist_exemption_reason', 'No reason recorded')}")
+                    if st.button("Require Checklist", key=f"intake_require_{job['id']}"):
+                        for key in ('checklist_exempt', 'checklist_exemption_reason',
+                                    'checklist_exempt_by', 'checklist_exempt_at'):
+                            job.pop(key, None)
+                        if not save_state(invalidate_briefing=False):
+                            return
+                        st.rerun()
+
+                if not job.get('parts_reviewed_at'):
+                    if st.button("Mark Parts Reviewed", key=f"intake_parts_{job['id']}"):
+                        job['parts_reviewed_at'] = now_local().isoformat()
+                        job['parts_reviewed_by'] = st.session_state.user_info.get('email', '')
+                        if not save_state(invalidate_briefing=False):
+                            return
+                        st.toast("Parts review recorded.", icon="🔩")
+                        st.rerun()
+                else:
+                    st.caption(f"Parts reviewed {str(job.get('parts_reviewed_at'))[:10]}")
+
+    with st.expander(f"✅ Ready for Field ({len(ready)})", expanded=False):
+        if not ready:
+            st.caption("No jobs are ready yet.")
+        for job, status in ready:
+            tech = tech_by_id.get(job.get('techId'))
+            loc = loc_by_id.get(job.get('locationId'))
+            c1, c2 = st.columns([4, 1])
+            c1.write(f"**{job.get('title', 'Untitled Job')}**")
+            c1.caption(
+                f"{loc.get('name') if loc else 'Unknown site'} · {tech.get('name') if tech else 'Unassigned'} · "
+                f"{str(job.get('date', ''))[:10]}"
+            )
+            if c2.button("Open", key=f"intake_ready_open_{job['id']}"):
+                open_job(job)
+
+
 def render_task_ops_dashboard():
     """Admin checklist coverage and work queues."""
     st.subheader("✅ Checklist Operations")
@@ -236,10 +342,10 @@ def render_task_ops_dashboard():
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Checklist Coverage", "—" if ops['coverage'] is None else f"{ops['coverage']}%")
-    m2.metric("Active Jobs", len(ops['active']))
+    m2.metric("Intake Jobs", len(ops['managed']))
     m3.metric("Checklists Needed", len(ops['needing']))
     m4.metric("Ready for Sign-off", len(ops['ready']))
-    st.caption(f"{ops['with_checklist']} of {len(ops['active'])} active jobs have a checklist.")
+    st.caption(f"{ops['addressed']} of {len(ops['managed'])} intake-managed jobs have checklist requirements addressed.")
 
     tech_by_id = {t['id']: t for t in st.session_state.techs}
     loc_by_id = {l['id']: l for l in st.session_state.locations}

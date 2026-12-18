@@ -12,11 +12,11 @@ NVRs, access control, alarm systems, infrastructure cabling; **not** 5G towers).
 - **Parts pipeline** — Needed → Ordered → Received → Staged, with vendor/cost tracking
 - **Equipment registry** — QR-tagged assets per site with warranty tracking and printable Avery labels
 - **Site knowledge** — per-location credentials/systems (IPs & passwords), shared documents, site history
-- **Contracts & invoicing** — service agreements with renewal alerts; completed jobs flow into an invoicing worklist
+- **Office & contracts** — forward-only job intake, scope checklists, service agreements with renewal alerts, and an invoicing worklist
 - **AI assistant** — Gemini-powered morning briefing, report summaries, and a data-aware chatbot
 - **Notifications** — assignment/completion emails, daily ops summary (weekday 7 AM), weekly hours digest (Friday), ntfy push to techs' phones
 - **Nightly backups** — the whole database is snapshotted to object storage at 1 AM (newest 30 days kept); restorable from Admin → Data & Backup
-- **Wall display** — auto-rotating read-only TV/kiosk board (`?kiosk=<KIOSK_TOKEN>`)
+- **Wall display** — all-in-one read-only 4K operations dashboard (`?kiosk=<KIOSK_TOKEN>`)
 - **Admin panel** — technicians, locations, hours report, data browser, analytics, backup/restore, diagnostics
 
 ## Architecture

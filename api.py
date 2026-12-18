@@ -417,7 +417,9 @@ def create_job(job: JobIn, user: dict = Depends(require_admin)):
     nj = {"id": f"j{len(state['jobs'])+100}_{now_local().timestamp()}",
           "title": job.title, "description": job.description, "type": job.type,
           "priority": job.priority, "status": "Not Started", "locationId": job.locationId,
-          "techId": job.techId, "date": job.date, "reports": []}
+          "techId": job.techId, "date": job.date, "reports": [],
+          "intake_managed": job.type in ("Service", "Project"),
+          "intake_created_at": now_local().isoformat()}
     state["jobs"].insert(0, nj); save_state()
     if job.techId and job.locationId:
         t = _tech(job.techId); l = _loc(job.locationId)
