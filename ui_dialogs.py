@@ -2110,6 +2110,7 @@ Desc: {job['description']}"""
                     'task_completed': task_done,
                     'task_total': task_total,
                     'task_percent': task_percent,
+                    'task_snapshot': [dict(task) for task in (job.get('tasks') or []) if isinstance(task, dict)],
                 }
 
                 # Every submission goes through the same review step; the confirm

@@ -52,6 +52,33 @@ def test_daily_report_pdf_uses_submission_snapshot(monkeypatch):
     assert "25% (1/4 tasks)" not in text
 
 
+def test_daily_report_pdf_lists_completed_and_open_tasks(monkeypatch):
+    job = _job()
+    job["tasks"] = [
+        {"title": "Install NVR", "completed": True, "completed_by": "alice@example.com", "completed_at": "2026-12-17T12:00:00"},
+        {"title": "Configure remote viewing", "completed": False},
+    ]
+    text = _render_pdf_text(job, {"content": "Daily notes"}, monkeypatch)
+    assert "SCOPE CHECKLIST" in text
+    assert "Install NVR" in text
+    assert "Configure remote viewing" in text
+    assert "DONE" in text
+    assert "OPEN" in text
+    assert "alice@example.com" in text
+
+
+def test_daily_report_pdf_uses_task_list_snapshot(monkeypatch):
+    job = _job()
+    job["tasks"] = [{"title": "Current task", "completed": False}]
+    report = {
+        "content": "Daily notes",
+        "task_snapshot": [{"title": "Snapshot task", "completed": True}],
+    }
+    text = _render_pdf_text(job, report, monkeypatch)
+    assert "Snapshot task" in text
+    assert "Current task" not in text
+
+
 def test_completion_report_pdf_omits_scope_percentage(monkeypatch):
     text = _render_pdf_text(
         _job(),
@@ -59,4 +86,5 @@ def test_completion_report_pdf_omits_scope_percentage(monkeypatch):
         monkeypatch,
     )
     assert "SCOPE COMPLETION" not in text
+    assert "SCOPE CHECKLIST" not in text
     assert "25% (1/4 tasks)" not in text
